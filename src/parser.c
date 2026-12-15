@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <ctype.h>
+#include <strings.h>
 
 // Helper function to trim leading whitespace
 static const char* trim_leading(const char* str) {
@@ -134,4 +135,119 @@ int parse_usbip_list(const char* output, const char* busid) {
     }
     
     return 0; // No match found
+}
+
+int parse_usbip_list_by_vidpid(const char* output, const char* vidpid, char* out_busid, size_t out_size) {
+    const char* line_start = output;
+    const char* line_end;
+    char line_buffer[512];
+    size_t line_len;
+    char needle[16];
+    size_t needle_len;
+
+    if (!output || !vidpid || !out_busid || out_size == 0) {
+        return 0;
+    }
+
+    snprintf(needle, sizeof(needle), "(%s)", vidpid);
+    needle_len = strlen(needle);
+
+    while (line_start && *line_start) {
+        line_end = strchr(line_start, '\n');
+        if (!line_end) {
+            line_len = strlen(line_start);
+            line_end = line_start + line_len;
+        } else {
+            line_len = line_end - line_start;
+        }
+
+        if (line_len < sizeof(line_buffer) - 1) {
+            memcpy(line_buffer, line_start, line_len);
+            line_buffer[line_len] = '\0';
+
+            const char* trimmed_line = trim_leading(line_buffer);
+            size_t trimmed_len = strlen(trimmed_line);
+
+            if (trimmed_len >= needle_len) {
+                const char* suffix = trimmed_line + (trimmed_len - needle_len);
+                if (strncasecmp(suffix, needle, needle_len) == 0) {
+                    const char* colon = strchr(trimmed_line, ':');
+                    if (colon) {
+                        size_t busid_len = (size_t)(colon - trimmed_line);
+                        if (busid_len > 0 && busid_len < out_size) {
+                            memcpy(out_busid, trimmed_line, busid_len);
+                            out_busid[busid_len] = '\0';
+                            return 1;
+                        }
+                    }
+                }
+            }
+        }
+
+        line_start = line_end;
+        if (line_start && *line_start == '\n') {
+            line_start++;
+        }
+    }
+
+    return 0;
+}
+
+int parse_usbip_port_by_vidpid(const char* output, const char* vidpid, const char* host) {
+    const char* line_start = output;
+    const char* line_end;
+    char line_buffer[512];
+    size_t line_len;
+    char needle[16];
+    char host_prefix[300];
+    size_t needle_len;
+    size_t host_len;
+    int vidpid_seen = 0; /* VID:PID line seen in current port block */
+
+    if (!output || !vidpid || !host) {
+        return 0;
+    }
+
+    snprintf(needle, sizeof(needle), "(%s)", vidpid);
+    needle_len = strlen(needle);
+    host_len = (size_t)snprintf(host_prefix, sizeof(host_prefix), "-> usbip://%s", host);
+    if (host_len >= sizeof(host_prefix)) {
+        return 0;
+    }
+
+    while (line_start && *line_start) {
+        line_end = strchr(line_start, '\n');
+        if (!line_end) {
+            line_len = strlen(line_start);
+            line_end = line_start + line_len;
+        } else {
+            line_len = line_end - line_start;
+        }
+
+        if (line_len < sizeof(line_buffer) - 1) {
+            memcpy(line_buffer, line_start, line_len);
+            line_buffer[line_len] = '\0';
+
+            const char* trimmed_line = trim_leading(line_buffer);
+            size_t trimmed_len = strlen(trimmed_line);
+            const char* usbip_pos = strstr(trimmed_line, host_prefix);
+
+            if (starts_with(trimmed_line, "Port ")) {
+                vidpid_seen = 0;
+            } else if (trimmed_len >= needle_len &&
+                       strncasecmp(trimmed_line + (trimmed_len - needle_len), needle, needle_len) == 0) {
+                vidpid_seen = 1;
+            } else if (usbip_pos && vidpid_seen &&
+                       (usbip_pos[host_len] == ':' || usbip_pos[host_len] == '/')) {
+                return 1;
+            }
+        }
+
+        line_start = line_end;
+        if (line_start && *line_start == '\n') {
+            line_start++;
+        }
+    }
+
+    return 0;
 }
