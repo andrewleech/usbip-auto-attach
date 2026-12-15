@@ -42,8 +42,10 @@ typedef struct {
     char busid[MAX_PATH_LEN];     /* Bus ID if specified */
     char device[MAX_PATH_LEN];    /* Device ID if specified */
     char usbip_path[MAX_PATH_LEN];
+    char vidpid[10];              /* VID:PID if specified, "vvvv:pppp" */
     int has_busid;               /* 1 if busid is specified */
     int has_device;              /* 1 if device is specified */
+    int has_vidpid;              /* 1 if VID:PID is specified */
     int verbose;                 /* 1 if verbose mode enabled */
     int show_help;               /* 1 if help should be shown */
     int show_version;            /* 1 if version should be shown */
@@ -374,6 +376,25 @@ void parse_args(int argc, char* argv[], Args* args) {
                 args->show_help = 1;
                 return;
             }
+        } else if (strcmp(argv[i], "-i") == 0 || strcmp(argv[i], "--vidpid") == 0) {
+            if (i + 1 < argc) {
+                const char* value = argv[++i];
+                int valid = strlen(value) == 9;
+                for (int j = 0; valid && j < 9; j++) {
+                    valid = j == 4 ? value[j] == ':' : isxdigit((unsigned char)value[j]);
+                    args->vidpid[j] = (char)tolower((unsigned char)value[j]);
+                }
+                if (!valid) {
+                    fprintf(stderr, "Error: --vidpid must be in format VVVV:PPPP (hex).\n");
+                    args->show_help = 1;
+                    return;
+                }
+                args->has_vidpid = 1;
+            } else {
+                fprintf(stderr, "Error: --vidpid requires an argument.\n");
+                args->show_help = 1;
+                return;
+            }
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "Error: Unknown option %s\n", argv[i]);
             args->show_help = 1;
@@ -399,8 +420,8 @@ void parse_args(int argc, char* argv[], Args* args) {
             return;
         }
         
-        if (!args->has_busid && !args->has_device) {
-            fprintf(stderr, "Error: Either --busid or --device must be specified.\n");
+        if (!args->has_busid && !args->has_device && !args->has_vidpid) {
+            fprintf(stderr, "Error: One of --busid, --device, or --vidpid must be specified.\n");
             args->show_help = 1;
             return;
         }
@@ -410,16 +431,24 @@ void parse_args(int argc, char* argv[], Args* args) {
             args->show_help = 1;
             return;
         }
+
+        if (args->has_vidpid && (args->has_busid || args->has_device)) {
+            fprintf(stderr, "Error: --vidpid is mutually exclusive with --busid and --device.\n");
+            args->show_help = 1;
+            return;
+        }
     }
 }
 
 /* Print usage information */
 void print_usage(const char* prog_name) {
-    fprintf(stderr, "Usage: %s <host_ip> {-b <busid> | -d <devid>} [--usbip-path <path>] [-v|--verbose] [--version] [-h|--help]\n", prog_name);
+    fprintf(stderr, "Usage: %s <host_ip> {-b <busid> | -d <devid> | -i <vidpid>} [--usbip-path <path>] [-v|--verbose] [--version] [-h|--help]\n", prog_name);
     fprintf(stderr, "  <host_ip>           IP address of the remote USBIP host.\n");
-    fprintf(stderr, "  -b, --busid <busid> Bus ID of the USB device to monitor and attach (e.g., 1-2). Mutually exclusive with -d.\n");
-    fprintf(stderr, "  -d, --device <devid> Device ID (UDC ID) on the remote host to attach. Mutually exclusive with -b.\n");
+    fprintf(stderr, "  -b, --busid <busid> Bus ID of the USB device to monitor and attach (e.g., 1-2). Mutually exclusive with -d/-i.\n");
+    fprintf(stderr, "  -d, --device <devid> Device ID (UDC ID) on the remote host to attach. Mutually exclusive with -b/-i.\n");
     fprintf(stderr, "                      Note: Availability/attachment status checks are less reliable with -d.\n");
+    fprintf(stderr, "  -i, --vidpid <id>   Vendor/Product ID in VVVV:PPPP hex format. Mutually exclusive with -b/-d.\n");
+    fprintf(stderr, "                      If multiple devices share VID:PID, first match is used.\n");
     fprintf(stderr, "  --usbip-path <path> (Optional) Full path to the local usbip executable.\n");
     fprintf(stderr, "                      Searches PATH if not provided.\n");
     fprintf(stderr, "  -v, --verbose       Enable detailed logging to stderr.\n");
@@ -460,8 +489,8 @@ int main(int argc, char* argv[]) {
     }
     
     /* Validate arguments */
-    if (args.host_ip[0] == '\0' || (!args.has_busid && !args.has_device)) {
-        fprintf(stderr, "Internal error: Missing host_ip or busid/device after parsing.\n");
+    if (args.host_ip[0] == '\0' || (!args.has_busid && !args.has_device && !args.has_vidpid)) {
+        fprintf(stderr, "Internal error: Missing host_ip or selector after parsing.\n");
         print_usage(argv[0]);
         return 1;
     }
@@ -475,6 +504,8 @@ int main(int argc, char* argv[]) {
     /* Print initial status information */
     if (args.has_busid) {
         fprintf(stderr, "Monitoring host %s for BUSID: %s\n", args.host_ip, args.busid);
+    } else if (args.has_vidpid) {
+        fprintf(stderr, "Monitoring host %s for VID:PID: %s\n", args.host_ip, args.vidpid);
     } else {
         fprintf(stderr, "Monitoring host %s for Device ID: %s\n", args.host_ip, args.device);
     }
@@ -493,8 +524,9 @@ int main(int argc, char* argv[]) {
         int current_status;
         int currently_attached = 0;
         int available = 0;
-        const char* identifier = args.has_busid ? args.busid : args.device; /* Should always have one */
+        const char* identifier = args.has_busid ? args.busid : (args.has_vidpid ? args.vidpid : args.device);
         int check_by_busid = args.has_busid;
+        char resolved_busid[MAX_PATH_LEN] = {0};
         int status_changed = 0;
         
         /* Generate timestamp for logs */
@@ -508,7 +540,11 @@ int main(int argc, char* argv[]) {
             CommandResult result = run_command(port_args, 2, args.verbose);
             
             if (result.success) {
-                currently_attached = parse_usbip_port(result.output, identifier, check_by_busid);
+                if (args.has_vidpid) {
+                    currently_attached = parse_usbip_port_by_vidpid(result.output, args.vidpid, args.host_ip);
+                } else {
+                    currently_attached = parse_usbip_port(result.output, identifier, check_by_busid);
+                }
             } else if (args.verbose) {
                 fprintf(stderr, "%s Error checking device attachment (running usbip port): Command failed\n", timestamp);
             }
@@ -534,16 +570,20 @@ int main(int argc, char* argv[]) {
                 fprintf(stderr, "%s Device %s not attached.\n", timestamp, identifier);
             }
             
-            /* Only check availability if using BUSID, as 'usbip list' uses BUSID */
-            if (check_by_busid) {
+            /* Check availability via 'usbip list' for BUSID or VID:PID; not possible for device ID */
+            if (check_by_busid || args.has_vidpid) {
                 if (args.verbose) {
-                    fprintf(stderr, "%s Checking availability for BUSID %s...\n", timestamp, args.busid);
+                    fprintf(stderr, "%s Checking availability for %s...\n", timestamp, identifier);
                 }
                 
                 const char* list_args[4] = {usbip_exec_path, "list", "-r", args.host_ip};
                 CommandResult list_result = run_command(list_args, 4, args.verbose);
                 
-                available = parse_usbip_list(list_result.output, args.busid);
+                if (args.has_vidpid) {
+                    available = parse_usbip_list_by_vidpid(list_result.output, args.vidpid, resolved_busid, sizeof(resolved_busid));
+                } else {
+                    available = parse_usbip_list(list_result.output, args.busid);
+                }
                 free(list_result.output);
             } else {
                 /* We assume device is potentially available if specified by ID */
@@ -564,9 +604,9 @@ int main(int argc, char* argv[]) {
                     fprintf(stderr, "%s Device %s is available. Attempting to attach...\n", timestamp, identifier);
                 }
                 
-                if (attach_device(args.host_ip, args.has_busid ? args.busid : NULL, 
-                                 args.has_device ? args.device : NULL, 
-                                 usbip_exec_path, args.verbose)) {
+                if (attach_device(args.host_ip, args.has_vidpid ? resolved_busid : (args.has_busid ? args.busid : NULL),
+                                  args.has_device ? args.device : NULL,
+                                  usbip_exec_path, args.verbose)) {
                     current_status = STATUS_ATTACH_SUCCESS;
                     fprintf(stderr, "%s Attach command for device %s succeeded.\n", timestamp, identifier);
                 } else {
@@ -582,11 +622,11 @@ int main(int argc, char* argv[]) {
                 
                 /* Always show when a device is not available (status change) */
                 if (last_status != STATUS_NOT_AVAILABLE) {
-                    fprintf(stderr, "%s Device BUSID %s is not available on host %s\n", 
+                    fprintf(stderr, "%s Device %s is not available on host %s\n",
                             timestamp, identifier, args.host_ip);
                     status_changed = 1;
                 } else if (args.verbose) {
-                    fprintf(stderr, "%s Device BUSID %s is not available on host %s\n", 
+                    fprintf(stderr, "%s Device %s is not available on host %s\n",
                             timestamp, identifier, args.host_ip);
                 }
             }

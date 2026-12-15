@@ -107,9 +107,86 @@ void test_parse_usbip_list() {
     printf("test_parse_usbip_list PASSED\n");
 }
 
+void test_parse_usbip_list_by_vidpid() {
+    printf("Running test_parse_usbip_list_by_vidpid...\n");
+
+    const char* output =
+        "Exportable USB devices\n"
+        "======================\n"
+        " - 10.255.255.254\n"
+        "        4-1: Yubico.com : Yubikey 4/5 OTP+U2F+CCID (1050:0407)\n"
+        "           : USB\\VID_1050&PID_0407\\6&3681BA90&0&1\n"
+        "        6-2: Other : Device (ABCD:EF01)\n";
+
+    const char* duplicates =
+        "Exportable USB devices\n"
+        "======================\n"
+        " - 10.255.255.254\n"
+        "        4-1: First : Match (1050:0407)\n"
+        "        7-3: Second : Match (1050:0407)\n";
+
+    char busid[64] = {0};
+    ASSERT_MSG(parse_usbip_list_by_vidpid(output, "1050:0407", busid, sizeof(busid)) == 1, "VID:PID 1050:0407 should resolve");
+    ASSERT_MSG(strcmp(busid, "4-1") == 0, "VID:PID should resolve busid 4-1");
+
+    memset(busid, 0, sizeof(busid));
+    ASSERT_MSG(parse_usbip_list_by_vidpid(output, "abcd:ef01", busid, sizeof(busid)) == 1, "VID:PID match should be case-insensitive");
+    ASSERT_MSG(strcmp(busid, "6-2") == 0, "Uppercase source should match lowercase selector");
+
+    memset(busid, 0, sizeof(busid));
+    ASSERT_MSG(parse_usbip_list_by_vidpid(output, "0000:0000", busid, sizeof(busid)) == 0, "Unknown VID:PID should not resolve");
+
+    memset(busid, 0, sizeof(busid));
+    ASSERT_MSG(parse_usbip_list_by_vidpid(duplicates, "1050:0407", busid, sizeof(busid)) == 1, "Duplicate VID:PID should resolve");
+    ASSERT_MSG(strcmp(busid, "4-1") == 0, "Duplicate VID:PID should return first match");
+
+    printf("test_parse_usbip_list_by_vidpid PASSED\n");
+}
+
+void test_parse_usbip_port_by_vidpid() {
+    printf("Running test_parse_usbip_port_by_vidpid...\n");
+    const char* output =
+        "Imported USB devices\n"
+        "====================\n"
+        "Port 00: <Port in Use> at Full Speed(12Mbps)\n"
+        "       Yubico : YubiKey (1050:0407)\n"
+        "       1-1 -> usbip://192.168.1.1:3240/7-4\n"
+        "Port 01: <Port in Use> at High Speed(480Mbps)\n"
+        "       Other Vendor : Other Product (ABCD:EF01)\n"
+        "       2-2 -> usbip://10.0.0.5:3240/8-1\n";
+    char small[2];
+
+    ASSERT_MSG(parse_usbip_port_by_vidpid(output, "1050:0407", "192.168.1.1") == 1, "Attached from host should match");
+    ASSERT_MSG(parse_usbip_port_by_vidpid(output, "abcd:ef01", "10.0.0.5") == 1, "Match should be case-insensitive");
+    ASSERT_MSG(parse_usbip_port_by_vidpid(output, "1050:0407", "10.0.0.5") == 0, "Same VID:PID from other host should not match");
+    ASSERT_MSG(parse_usbip_port_by_vidpid(output, "1050:0407", "192.168.1.11") == 0, "Host prefix should not match");
+    ASSERT_MSG(parse_usbip_port_by_vidpid(output, "abcd:ef01", "192.168.1.1") == 0, "VID:PID must be in same port block");
+    ASSERT_MSG(parse_usbip_port_by_vidpid("", "1050:0407", "192.168.1.1") == 0, "Empty output should not match");
+    ASSERT_MSG(parse_usbip_port_by_vidpid(NULL, "1050:0407", "192.168.1.1") == 0, "NULL output should not match");
+
+    const char* unknown_host =
+        "libusbip: error: fopen\n"
+        "libusbip: error: read_record\n"
+        "Imported USB devices\n"
+        "====================\n"
+        "Port 00: <Port in Use> at Full Speed(12Mbps)\n"
+        "       Yubico.com : Yubikey 4/5 OTP+U2F+CCID (1050:0407)\n"
+        "       1-1 -> unknown host, remote port and remote busid\n"
+        "           -> remote bus/dev 002/001\n";
+    ASSERT_MSG(parse_usbip_port_by_vidpid(unknown_host, "1050:0407", "10.255.255.254") == 0, "Unknown host cannot be confirmed as attached from host");
+
+    ASSERT_MSG(parse_usbip_list_by_vidpid(NULL, "1050:0407", small, sizeof(small)) == 0, "NULL list output should not resolve");
+    ASSERT_MSG(parse_usbip_list_by_vidpid(" 1-10: Yubico : YubiKey (1050:0407)\n", "1050:0407", small, sizeof(small)) == 0,
+               "Too-small buffer should not resolve");
+
+    printf("test_parse_usbip_port_by_vidpid PASSED\n");
+}
+
 int main() {
     test_parse_usbip_port();
     test_parse_usbip_list();
+    test_parse_usbip_list_by_vidpid();
+    test_parse_usbip_port_by_vidpid();
     printf("All tests PASSED\n");
     return 0;
 }

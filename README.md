@@ -15,11 +15,13 @@ Download the appropriate binary for your architecture (`usbip-auto-attach-amd64`
 The command-line arguments are as follows:
 
 ```
-Usage: ./usbip-auto-attach <host_ip> {-b <busid> | -d <devid>} [--usbip-path <path>] [-v|--verbose] [--version] [-h|--help]
+Usage: ./usbip-auto-attach <host_ip> {-b <busid> | -d <devid> | -i <vidpid>} [--usbip-path <path>] [-v|--verbose] [--version] [-h|--help]
   <host_ip>           IP address of the remote USBIP host.
-  -b, --busid <busid> Bus ID of the USB device to monitor and attach (e.g., 1-2). Mutually exclusive with -d.
-  -d, --device <devid> Device ID (UDC ID) on the remote host to attach. Mutually exclusive with -b.
+  -b, --busid <busid> Bus ID of the USB device to monitor and attach (e.g., 1-2). Mutually exclusive with -d/-i.
+  -d, --device <devid> Device ID (UDC ID) on the remote host to attach. Mutually exclusive with -b/-i.
                       Note: Availability/attachment status checks are less reliable with -d.
+  -i, --vidpid <id>   Vendor/Product ID in VVVV:PPPP hex format. Mutually exclusive with -b/-d.
+                      If multiple devices share VID:PID, first match is used.
   --usbip-path <path> (Optional) Full path to the local usbip executable.
                       Searches PATH if not provided.
   -v, --verbose       Enable detailed logging to stderr.
@@ -28,9 +30,10 @@ Usage: ./usbip-auto-attach <host_ip> {-b <busid> | -d <devid>} [--usbip-path <pa
 ```
 
 *   `<host_ip>`: IP address of the remote host sharing the USB device.
-*   `-b <busid>` or `-d <devid>`: You must specify *one* of these options to identify the target device.
+*   `-b <busid>`, `-d <devid>`, or `-i <vidpid>`: You must specify *one* of these options to identify target device.
     *   `busid`: The bus ID (e.g., `1-2`) is generally preferred as status checking is more reliable. Find this using `usbip list -r <host_ip>` on the local machine *before* the device is attached.
     *   `devid`: The device ID (UDC ID) on the remote host (e.g., `foo_udc.0`). Availability checking is less reliable with this option.
+    *   `vidpid`: Vendor/Product ID (e.g., `1050:0407`). Tool checks `usbip port` for attached state and resolves current busid from `usbip list -r <host_ip>` before each attach attempt.
 *   `--usbip-path`: (Optional) Specify the full path to the `usbip` executable on the local machine if it's not in the system `PATH`.
 *   `-v`, `--verbose`: Enable detailed logging.
 *   `--version`: Print version information.
