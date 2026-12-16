@@ -1,0 +1,51 @@
+# Build environment for the x64 target.
+#
+# The MUSL cross-compiler comes from the blackdex/musl-toolchain image
+# (crosstool-NG GCC 15.3.0). That image is a BusyBox base with no make,
+# git, python or pip, so we layer the toolchain onto a Debian base that
+# has the build prerequisites.
+#
+# The blackdex compilers are glibc-linked and require GLIBC_2.38, so the
+# base must be debian:trixie (glibc 2.41) or newer. debian:bookworm
+# (glibc 2.36) cannot run them.
+#
+# Compiler names in the blackdex image use the canonical
+# <arch>-unknown-linux-musl-gcc spelling. Override the Makefile defaults
+# when invoking make, e.g.:
+#   make CC_AMD64=x86_64-unknown-linux-musl-gcc \
+#        OBJCOPY_AMD64=x86_64-unknown-linux-musl-objcopy \
+#        STRIP_AMD64=x86_64-unknown-linux-musl-strip all
+
+FROM blackdex/musl-toolchain:x86_64-musl AS toolchain
+
+FROM debian:trixie
+ENV CROSS_PREFIX=/opt/cross
+
+# Install prerequisites
+# Need git and python3-pip for git-versioner
+# Need gdb for VS Code Dev Container debugging
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    build-essential \
+    wget \
+    xz-utils \
+    unzip \
+    ca-certificates \
+    git \
+    python3 \
+    python3-pip \
+    gdb \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install git-versioner
+RUN pip3 install --break-system-packages git-versioner
+
+# Copy the MUSL cross-toolchain (bin, lib, libexec, include)
+COPY --from=toolchain /usr/local/musl /opt/cross
+
+# Add cross-compiler bin directory AND Python user bin to PATH
+ENV PATH=/root/.local/bin:${CROSS_PREFIX}/bin:${PATH}
+
+# Set working directory (will be overridden by docker run -w)
+WORKDIR /app
