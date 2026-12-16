@@ -21,14 +21,15 @@ TARGET_AMD64 := $(BUILD_DIR)/x64/usbip-auto-attach
 TARGET_ARM64 := $(BUILD_DIR)/arm64/usbip-auto-attach
 TEST_TARGET := $(BUILD_DIR)/test/parser_test
 
-# Cross compilers (default to musl paths if running in the builder container)
-# Use gcc instead of g++ for C code
-CC_AMD64 ?= /opt/cross/bin/x86_64-linux-musl-gcc
-OBJCOPY_AMD64 ?= /opt/cross/bin/x86_64-linux-musl-objcopy
-STRIP_AMD64 ?= /opt/cross/bin/x86_64-linux-musl-strip
-CC_ARM64 ?= /opt/cross/bin/aarch64-linux-musl-gcc
-OBJCOPY_ARM64 ?= /opt/cross/bin/aarch64-linux-musl-objcopy
-STRIP_ARM64 ?= /opt/cross/bin/aarch64-linux-musl-strip
+# Cross compilers. The blackdex/musl-toolchain images install under
+# /opt/cross/bin with the canonical <arch>-unknown-linux-musl-* naming.
+# Use gcc instead of g++ for C code.
+CC_AMD64 ?= /opt/cross/bin/x86_64-unknown-linux-musl-gcc
+OBJCOPY_AMD64 ?= /opt/cross/bin/x86_64-unknown-linux-musl-objcopy
+STRIP_AMD64 ?= /opt/cross/bin/x86_64-unknown-linux-musl-strip
+CC_ARM64 ?= /opt/cross/bin/aarch64-unknown-linux-musl-gcc
+OBJCOPY_ARM64 ?= /opt/cross/bin/aarch64-unknown-linux-musl-objcopy
+STRIP_ARM64 ?= /opt/cross/bin/aarch64-unknown-linux-musl-strip
 CC_TEST ?= gcc # Use host compiler for tests
 
 # Compiler and Linker flags for C (changed from C++)

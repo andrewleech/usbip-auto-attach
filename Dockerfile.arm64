@@ -1,0 +1,43 @@
+# Build environment for the arm64 target.
+#
+# See Dockerfile.x64 for the rationale. This image carries only the
+# aarch64 MUSL cross-compiler from blackdex/musl-toolchain.
+#
+# Override the Makefile defaults when invoking make, e.g.:
+#   make CC_ARM64=aarch64-unknown-linux-musl-gcc \
+#        OBJCOPY_ARM64=aarch64-unknown-linux-musl-objcopy \
+#        STRIP_ARM64=aarch64-unknown-linux-musl-strip all
+
+FROM blackdex/musl-toolchain:amd64-aarch64-musl AS toolchain
+
+FROM debian:trixie
+ENV CROSS_PREFIX=/opt/cross
+
+# Install prerequisites
+# Need git and python3-pip for git-versioner
+# Need gdb for VS Code Dev Container debugging
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends \
+    build-essential \
+    wget \
+    xz-utils \
+    unzip \
+    ca-certificates \
+    git \
+    python3 \
+    python3-pip \
+    gdb \
+    && apt-get clean \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install git-versioner
+RUN pip3 install --break-system-packages git-versioner
+
+# Copy the MUSL cross-toolchain (bin, lib, libexec, include)
+COPY --from=toolchain /usr/local/musl /opt/cross
+
+# Add cross-compiler bin directory AND Python user bin to PATH
+ENV PATH=/root/.local/bin:${CROSS_PREFIX}/bin:${PATH}
+
+# Set working directory (will be overridden by docker run -w)
+WORKDIR /app
