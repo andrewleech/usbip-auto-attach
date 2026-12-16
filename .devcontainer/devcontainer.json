@@ -1,7 +1,7 @@
 {
 	"name": "usbip-auto-attach Dev",
 	"context": "..",
-	"dockerFile": "../Dockerfile",
+	"dockerFile": "../Dockerfile.x64",
 
 	"customizations": {
 		"vscode": {
